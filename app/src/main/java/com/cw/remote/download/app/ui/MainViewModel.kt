@@ -1,0 +1,260 @@
+package com.cw.remote.download.app.ui
+
+import android.app.Application
+import android.content.Context
+import android.os.Build
+import android.os.Environment
+import android.os.storage.StorageManager
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.cw.remote.download.app.R
+import com.cw.remote.download.app.data.FileListItem
+import com.cw.remote.download.app.data.FileType
+import com.cw.remote.download.app.data.MainUiState
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val VIDEO_EXTENSIONS = setOf(
+        "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm",
+        "m4v", "3gp", "ts", "m3u8", "rmvb", "mpg", "mpeg"
+    )
+    private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png")
+    private val TEXT_EXTENSIONS = setOf("txt")
+    private val FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+    private val _playingVideo = MutableStateFlow<FileListItem?>(null)
+    val playingVideo = _playingVideo.asStateFlow()
+
+    private val mLastLocationMap = mutableMapOf<String, Pair<Int, Int>>() // 保存各目录的滚动位置 (index, offset)
+
+    init {
+        loadRootData()
+    }
+
+    // 异步加载根目录（存储设备列表）
+    fun loadRootData() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val volumes = withContext(Dispatchers.IO) {
+                getStorageVolumes(getApplication() as Application)
+            }
+            _uiState.update {
+                it.copy(
+                    rootPath = "",
+                    currentPath = "",
+                    fileList = volumes,
+                    isLoading = false
+                )
+            }
+        }
+    }
+
+    // 异步打开子目录
+    fun openDirectory(path: String) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoading = true) }
+            val (files, root) = withContext(Dispatchers.IO) {
+                val file = File(path)
+                val listFiles = file.listFiles()
+                sortList(listFiles)
+                val items = listFiles?.map { f ->
+                    buildFileListItem(f)
+                } ?: emptyList()
+                val newRootPath = if (_uiState.value.rootPath.isEmpty()) path else _uiState.value.rootPath
+                Pair(items, newRootPath)
+            }
+            _uiState.update {
+                it.copy(
+                    rootPath = root,
+                    currentPath = path,
+                    fileList = files,
+                    isLoading = false
+                )
+            }
+        }
+    }
+
+    // 返回上一级目录
+    fun navigateUp(currentPath: String) {
+        viewModelScope.launch {
+            val file = File(currentPath)
+            if (_uiState.value.rootPath == file.path) {
+                loadRootData()
+            } else {
+                file.parentFile?.let { parent ->
+                    _uiState.update { it.copy(isLoading = true) }
+                    val files = withContext(Dispatchers.IO) {
+                        val listFiles = parent.listFiles()
+                        sortList(listFiles)
+                        listFiles?.map { f ->
+                            buildFileListItem(f)
+                        } ?: emptyList()
+                    }
+                    _uiState.update {
+                        it.copy(
+                            currentPath = parent.path,
+                            fileList = files,
+                            isLoading = false
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun buildFileListItem(f: File): FileListItem {
+        val fileType = detectFileType(f)
+        val lastMod = if (f.isDirectory) 0L else f.lastModified()
+        return FileListItem(
+            icon = iconFor(fileType),
+            name = f.name,
+            path = f.path,
+            isShowPath = false,
+            fileType = fileType,
+            timeText = if (lastMod > 0L) {
+                FILE_TIME_FORMATTER.format(
+                    Instant.ofEpochMilli(lastMod).atZone(ZoneId.systemDefault())
+                )
+            } else "",
+            lastModified = lastMod,
+        )
+    }
+
+    fun saveScrollPosition(path: String, index: Int, offset: Int) {
+        mLastLocationMap[path] = Pair(index, offset)
+    }
+
+    fun savedScrollPosition(path: String): Pair<Int, Int> =
+        mLastLocationMap[path] ?: Pair(0, 0)
+
+    private fun sortList(listFiles: Array<File>?) {
+        listFiles?.sortWith { o1, o2 ->
+            if (o1.isDirectory && o2.isFile) -1
+            else if (o1.isFile && o2.isDirectory) 1
+            else o1.name.compareTo(o2.name)
+        }
+    }
+
+    fun detectFileType(file: File): FileType {
+        if (file.isDirectory) return FileType.DIRECTORY
+        val name = file.name
+        // 隐藏文件 或 无扩展名 → 未知
+        if (name.startsWith(".") || !name.contains(".")) return FileType.UNKNOWN
+
+        return when (name.substringAfterLast('.').lowercase()) {
+            in IMAGE_EXTENSIONS -> FileType.IMAGE
+            in VIDEO_EXTENSIONS -> FileType.VIDEO
+            in TEXT_EXTENSIONS -> FileType.TEXT
+            else -> FileType.UNKNOWN
+        }
+    }
+
+    fun iconFor(type: FileType): Int = when (type) {
+        FileType.DIRECTORY -> R.drawable.icon_folder
+        FileType.IMAGE -> R.drawable.icon_pictrue
+        FileType.TEXT -> R.drawable.icon_txt_file
+        FileType.VIDEO -> R.drawable.icon_video
+        FileType.UNKNOWN -> R.drawable.icon_unknown_file
+    }
+
+    fun String.isVideoExtension(): Boolean =
+        substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+
+    private fun getStorageVolumes(context: Context): List<FileListItem> {
+        val result = mutableListOf<FileListItem>()
+        val pathSet = mutableSetOf<String>()
+
+        val storageManager = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
+        if (storageManager != null) {
+            try {
+                val volumes = storageManager.storageVolumes
+                for (volume in volumes) {
+                    val state = volume.state
+                    if (state != Environment.MEDIA_MOUNTED && state != Environment.MEDIA_MOUNTED_READ_ONLY) {
+                        continue
+                    }
+
+                    val path: String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                        volume.directory?.absolutePath
+                    } else {
+                        try {
+                            val getPathMethod = volume.javaClass.getMethod("getPath")
+                            getPathMethod.invoke(volume) as? String
+                        } catch (e: Exception) {
+                            null
+                        }
+                    }
+
+                    if (!path.isNullOrEmpty() && File(path).exists() && !pathSet.contains(path)) {
+                        pathSet.add(path)
+                        val name = if (volume.isPrimary) {
+                            "车机内部存储"
+                        } else {
+                            volume.getDescription(context) ?: if (path.contains("sdcard1", ignoreCase = true)) "外置SD卡" else "外置存储"
+                        }
+                        result.add(FileListItem(R.drawable.icon_folder, name, path, isShowPath = true, fileType = FileType.DIRECTORY))
+                    }
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        val externalFilesDirs = context.getExternalFilesDirs(null)
+        externalFilesDirs?.forEachIndexed { index, file ->
+            file?.let {
+                val appPath = it.absolutePath
+                val androidIndex = appPath.indexOf("/Android/")
+                val rootPath = if (androidIndex != -1) appPath.substring(0, androidIndex) else appPath
+                if (File(rootPath).exists() && !pathSet.contains(rootPath)) {
+                    pathSet.add(rootPath)
+                    val name = if (index == 0) "车机内部存储" else "外置存储 (${index})"
+                    result.add(FileListItem(R.drawable.icon_folder, name, rootPath, isShowPath = true, fileType = FileType.DIRECTORY))
+                }
+            }
+        }
+
+        val bydPossiblePaths = listOf(
+            "/storage/sdcard1",
+            "/storage/usb_storage",
+            "/storage/usbotg"
+        )
+        bydPossiblePaths.forEach { path ->
+            val file = File(path)
+            if (file.exists() && file.canRead() && !pathSet.contains(path)) {
+                pathSet.add(path)
+                val name = if (path.contains("sdcard1")) "外置SD卡" else "外置U盘"
+                result.add(FileListItem(R.drawable.icon_folder, name, path, isShowPath = true, fileType = FileType.DIRECTORY))
+            }
+        }
+
+        if (result.none { !File(it.path).canWrite() }) {
+            val defaultInternal = Environment.getExternalStorageDirectory().absolutePath
+            if (!pathSet.contains(defaultInternal)) {
+                result.add(0, FileListItem(R.drawable.icon_folder, "车机内部存储", defaultInternal, isShowPath = true, fileType = FileType.DIRECTORY))
+            }
+        }
+
+        return result
+    }
+
+    fun openVideo(item: FileListItem) {
+        _playingVideo.value = item
+    }
+
+    fun onDismissPlayer() {
+        _playingVideo.value = null
+    }
+}

@@ -3,8 +3,8 @@ package com.cw.remote.download.app.server
 import io.ktor.http.ContentDisposition
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.call
+import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
-import io.ktor.server.netty.Netty
 import io.ktor.server.response.header
 import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
@@ -16,10 +16,9 @@ import java.net.URLEncoder
 
 object KtorServer {
     private val server by lazy {
-        embeddedServer(Netty, 8080) {
+        embeddedServer(CIO, port = 8080) {
             routing {
                 get("/download") {
-//                    val path = call.parameters["path"]
                     call.request.queryParameters["path"]?.apply {
                         val file = File(this)
                         if (file.exists()) {
@@ -42,7 +41,7 @@ object KtorServer {
 
     /** 启动服务器 */
     fun start() {
-        server.start(true)
+        server.start(wait = false)
     }
 
     /** 停止服务器 */
