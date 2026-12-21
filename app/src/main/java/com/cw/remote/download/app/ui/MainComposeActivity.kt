@@ -221,7 +221,7 @@ class MainComposeActivity : FragmentActivity() {
         PermissionX.init(this)
             .permissions(permissionList)
             .onExplainRequestReason { scope, deniedList ->
-                scope.showRequestReasonDialog(deniedList, "权限申请", "OK", "Cancel")
+                scope.showRequestReasonDialog(deniedList, "权限申请", "立即授予", "取消")
             }
             .request { allGranted, _, _ ->
                 if (!allGranted) {
