@@ -64,8 +64,6 @@ class MainViewModel(
     private val FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
-    private val _playingVideo = MutableStateFlow<FileListItem?>(null)
-    val playingVideo = _playingVideo.asStateFlow()
     private var downloadJob: Job? = null
 
     private val mLastLocationMap = mutableMapOf<String, Pair<Int, Int>>() // 保存各目录的滚动位置 (index, offset)
@@ -276,14 +274,6 @@ class MainViewModel(
         }
 
         return result
-    }
-
-    fun openVideo(item: FileListItem) {
-        _playingVideo.value = item
-    }
-
-    fun onDismissPlayer() {
-        _playingVideo.value = null
     }
 
     fun checkUpdate() {

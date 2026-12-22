@@ -81,7 +81,6 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -130,9 +129,9 @@ class MainComposeActivity : FragmentActivity() {
                 val uiState by viewModel.uiState.collectAsState()
                 var selectedQrPath by remember { mutableStateOf<String?>(null) }
                 var previewImagePath by remember { mutableStateOf<String?>(null) }
+                var playingVideoPath by remember { mutableStateOf<String?>(null) }
                 // 待应用的滚动位置：(目标目录路径, index, offset)
                 var pendingScroll by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
-                val playingVideo by viewModel.playingVideo.collectAsStateWithLifecycle()
 
                 var downloadMinimized by rememberSaveable { mutableStateOf(false) }
                 val isDownloading = uiState.updateState is UpdateState.Downloading
@@ -168,7 +167,7 @@ class MainComposeActivity : FragmentActivity() {
                         },
                         onItemClick = { item ->
                             when (item.fileType) {
-                                FileType.VIDEO -> viewModel.openVideo(item)
+                                FileType.VIDEO -> playingVideoPath = item.path
                                 FileType.IMAGE -> previewImagePath = item.path
                                 FileType.DIRECTORY -> {
                                     val firstVisibleIndex = listState.firstVisibleItemIndex
@@ -197,10 +196,10 @@ class MainComposeActivity : FragmentActivity() {
                     )
 
                     // 视频播放全屏覆盖在列表之上
-                    playingVideo?.let { item ->
+                    playingVideoPath?.let { path ->
                         PlayVideo(
-                            videoPath = item.path,
-                            onDismiss = { viewModel.onDismissPlayer() }
+                            videoPath = path,
+                            onDismiss = { playingVideoPath = null }
                         )
                     }
 
