@@ -1,20 +1,11 @@
 pluginManagement {
-    repositories {
-        maven {
-            setUrl("https://maven.aliyun.com/repository/public/")
-        }
-        maven {
-            setUrl("https://maven.aliyun.com/repository/central")
-        }
-        maven {
-            setUrl("https://maven.aliyun.com/repository/google")
-        }
-        maven {
-            setUrl("https://maven.aliyun.com/repository/gradle-plugin")
-        }
+    repositories { maven("https://maven.aliyun.com/repository/google")
+        maven("https://maven.aliyun.com/repository/gradle-plugin")
+        maven("https://maven.aliyun.com/repository/public")
         google()
-        mavenCentral()
         gradlePluginPortal()
+        mavenCentral()
+        maven("https://jitpack.io")
     }
 }
 plugins {
@@ -23,21 +14,11 @@ plugins {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        maven {
-            setUrl("https://maven.aliyun.com/repository/public/")
-        }
-        maven {
-            setUrl("https://maven.aliyun.com/repository/central")
-        }
-        maven {
-            setUrl("https://maven.aliyun.com/repository/google")
-        }
-        maven {
-            setUrl("https://maven.aliyun.com/repository/gradle-plugin")
-        }
+        maven("https://maven.aliyun.com/repository/google")
+        maven("https://maven.aliyun.com/repository/public")
         google()
         mavenCentral()
-        maven { url = uri("https://jitpack.io") }
+        maven("https://jitpack.io")
     }
 }
 
