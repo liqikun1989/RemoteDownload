@@ -1,6 +1,5 @@
 package com.cw.remote.download.app.server
 
-import io.ktor.http.ContentDisposition
 import io.ktor.http.HttpHeaders
 import io.ktor.server.application.call
 import io.ktor.server.cio.CIO
@@ -10,9 +9,9 @@ import io.ktor.server.response.respondFile
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
-import io.ktor.util.AttributeKey
 import java.io.File
 import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 
 object KtorServer {
     private val server by lazy {
@@ -22,14 +21,14 @@ object KtorServer {
                     call.request.queryParameters["path"]?.apply {
                         val file = File(this)
                         if (file.exists()) {
-                            val fileName = URLEncoder.encode(file.name, "UTF-8")
+                            // RFC 5987：filename 用 URL 编码兜底，filename* 供支持 UTF-8 的客户端还原中文文件名
+                            val encoded = URLEncoder.encode(file.name, StandardCharsets.UTF_8.name())
+                                .replace("+", "%20")
                             call.response.header(
                                 HttpHeaders.ContentDisposition,
-                                ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileName, fileName).toString()
+                                "attachment; filename=\"$encoded\"; filename*=UTF-8''$encoded"
                             )
-                            call.respondFile(file, configure = {
-                                this.setProperty(AttributeKey("Content-Disposition"), "attachment; filename=\"$fileName\"")
-                            })
+                            call.respondFile(file)
                         } else {
                             call.respondText("找不到你要下载的文件")
                         }

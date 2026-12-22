@@ -3,14 +3,18 @@ package com.cw.remote.download.app.ui
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.provider.Settings
 import android.util.Log
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
 import androidx.compose.foundation.Image
@@ -50,7 +54,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -72,15 +75,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
@@ -88,9 +92,9 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
-import com.cw.remote.download.app.ImageLoaderHolder
 import com.cw.remote.download.app.R
 import com.cw.remote.download.app.base.dpFromDesign
 import com.cw.remote.download.app.base.spFromDesign
@@ -106,35 +110,45 @@ import com.cw.remote.download.app.ui.theme.compactTextStyle
 import com.cw.remote.download.app.util.QrCodeUtil
 import com.dylanc.longan.isWifiConnected
 import com.dylanc.longan.toast
-import com.permissionx.guolindev.PermissionX
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
+import androidx.core.net.toUri
 
-class MainComposeActivity : FragmentActivity() {
+class MainComposeActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels { MainViewModel.Factory }
+
+    private val legacyStoragePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+            if (result.values.any { !it }) {
+                toast("拒绝文件管理权限,程序无法正常使用")
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
 
-        requestPermissions()
         startService(Intent(this, MainService::class.java))
 
         setContent {
             RemoteDownloadTheme {
-                val uiState by viewModel.uiState.collectAsState()
+                val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+                val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 var selectedQrPath by remember { mutableStateOf<String?>(null) }
                 var previewImagePath by remember { mutableStateOf<String?>(null) }
                 var playingVideoPath by remember { mutableStateOf<String?>(null) }
                 // 待应用的滚动位置：(目标目录路径, index, offset)
                 var pendingScroll by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
 
+                var showPermissionDialog by rememberSaveable {
+                    mutableStateOf(!hasStoragePermission())
+                }
                 var downloadMinimized by rememberSaveable { mutableStateOf(false) }
-                val isDownloading = uiState.updateState is UpdateState.Downloading
+                val isDownloading = updateState is UpdateState.Downloading
                 LaunchedEffect(isDownloading) {
                     if (!isDownloading) downloadMinimized = false
                 }
@@ -219,7 +233,7 @@ class MainComposeActivity : FragmentActivity() {
                     )
                 }
 
-                when (val state = uiState.updateState) {
+                when (val state = updateState) {
                     UpdateState.Idle, UpdateState.Dismissed -> {}
 
                     is UpdateState.Available -> {
@@ -259,6 +273,24 @@ class MainComposeActivity : FragmentActivity() {
                             onDismiss = { viewModel.dismissUpdate(state.info) },
                         )
                     }
+                }
+
+                if (showPermissionDialog) {
+                    PermissionRequestDialog(
+                        permissionName = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                            "所有文件访问权限"
+                        } else {
+                            "存储空间读写权限"
+                        },
+                        onConfirm = {
+                            showPermissionDialog = false
+                            requestStoragePermission()
+                        },
+                        onDismiss = {
+                            showPermissionDialog = false
+                            toast("拒绝文件管理权限,程序无法正常使用")
+                        }
+                    )
                 }
             }
         }
@@ -312,22 +344,43 @@ class MainComposeActivity : FragmentActivity() {
         }
     }
 
-    private fun requestPermissions() {
-        val permissionList = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            mutableListOf(Manifest.permission.MANAGE_EXTERNAL_STORAGE)
+    private fun hasStoragePermission(): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
         } else {
-            mutableListOf(Manifest.permission.WRITE_EXTERNAL_STORAGE, Manifest.permission.READ_EXTERNAL_STORAGE)
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            ) == PackageManager.PERMISSION_GRANTED
         }
-        PermissionX.init(this)
-            .permissions(permissionList)
-            .onExplainRequestReason { scope, deniedList ->
-                scope.showRequestReasonDialog(deniedList, "权限申请", "立即授予", "取消")
-            }
-            .request { allGranted, _, _ ->
-                if (!allGranted) {
-                    toast("拒绝文件管理权限,程序无法正常使用")
+
+    // 用户确认弹窗后才真正发起权限申请
+    private fun requestStoragePermission() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            // Android 11+ 的「所有文件访问权限」是特殊权限，无法通过运行时弹窗申请，只能跳系统设置
+            try {
+                startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        "package:$packageName".toUri()
+                    )
+                )
+            } catch (e: Exception) {
+                Log.w("MainComposeActivity", "open all files access settings failed", e)
+                try {
+                    startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                } catch (e2: Exception) {
+                    Log.w("MainComposeActivity", "open all files access settings failed", e2)
                 }
             }
+        } else {
+            legacyStoragePermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    Manifest.permission.READ_EXTERNAL_STORAGE
+                )
+            )
+        }
     }
 }
 
@@ -440,7 +493,7 @@ fun FileListItemRow(
                     .videoFramePercent(0.1)        // 视频取 10% 处，避开首帧黑屏；图片无效但无害
                     .crossfade(true)
                     .build(),
-                imageLoader = ImageLoaderHolder.instance, // 之前注册了 VideoFrameDecoder 的 ImageLoader
+                imageLoader = context.imageLoader, // ImageLoaderFactory 提供的全局 ImageLoader（含 VideoFrameDecoder）
                 contentDescription = item.name,
                 modifier = Modifier
                     .size(48.dpFromDesign())
@@ -667,11 +720,71 @@ fun ImagePreview(filePath: String, onDismiss: () -> Unit) {
                 .data(File(filePath))
                 .crossfade(true)
                 .build(),
-            imageLoader = ImageLoaderHolder.instance,
+            imageLoader = context.imageLoader,
             contentDescription = null,
             contentScale = ContentScale.Fit,
             modifier = Modifier.fillMaxSize()
         )
+    }
+}
+
+@Composable
+fun PermissionRequestDialog(
+    modifier: Modifier = Modifier,
+    permissionName: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = false,
+        )
+    ) {
+        Card(
+            shape = RoundedCornerShape(12.dpFromDesign()),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dpFromDesign())
+        ) {
+            Column(modifier = Modifier.padding(20.dpFromDesign())) {
+                Text(
+                    text = "需要文件管理权限",
+                    fontSize = 18.spFromDesign(),
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(12.dpFromDesign()))
+                Text(
+                    text = "为了正常浏览、预览和分享设备中的文件，需要授予「$permissionName」。",
+                    fontSize = 14.spFromDesign(),
+                    lineHeight = 20.spFromDesign(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(20.dpFromDesign()))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text(
+                            text = "取消",
+                            fontSize = 15.spFromDesign()
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dpFromDesign()))
+                    Button(onClick = onConfirm) {
+                        Text(
+                            text = "去授权",
+                            fontSize = 15.spFromDesign()
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 

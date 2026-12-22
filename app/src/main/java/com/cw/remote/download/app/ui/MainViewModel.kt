@@ -64,6 +64,10 @@ class MainViewModel(
     private val FILE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.getDefault())
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    // 升级流程独立成单独的流，下载进度刷新不会触发文件列表重组
+    private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
+    val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
     private var downloadJob: Job? = null
 
     private val mLastLocationMap = mutableMapOf<String, Pair<Int, Int>>() // 保存各目录的滚动位置 (index, offset)
@@ -77,7 +81,7 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             val volumes = withContext(Dispatchers.IO) {
-                getStorageVolumes(getApplication() as Application)
+                getStorageVolumes(getApplication<Application>())
             }
             _uiState.update {
                 it.copy(
@@ -277,49 +281,49 @@ class MainViewModel(
     }
 
     fun checkUpdate() {
-        val state = _uiState.value.updateState
+        val state = _updateState.value
         if (state !is UpdateState.Idle && state !is UpdateState.Error) return
         load(onError = { e ->
             Log.w(TAG, "checkUpdate failed", e)
         }) {
             val appVersionInfo = updateRepository.checkUpdate()
             if (appVersionCode < appVersionInfo.versionCode) {
-                _uiState.update { it.copy(updateState = UpdateState.Available(appVersionInfo)) }
+                _updateState.update { UpdateState.Available(appVersionInfo) }
             } else {
-                _uiState.update { it.copy(updateState = UpdateState.Dismissed) }
+                _updateState.update { UpdateState.Dismissed }
             }
         }
     }
 
     fun dismissUpdate(appVersionInfo: AppVersionInfo) {
         if (!appVersionInfo.forceUpdate) {
-            _uiState.update { it.copy(updateState = UpdateState.Dismissed) }
+            _updateState.update { UpdateState.Dismissed }
         }
     }
 
     fun startUpdate(appVersionInfo: AppVersionInfo) {
         // 只允许从「发现新版本」或「下载失败」进入，防止快速重复点击启动多个下载协程
-        val state = _uiState.value.updateState
+        val state = _updateState.value
         if (state !is UpdateState.Available && state !is UpdateState.Error) return
         downloadJob?.cancel()
         downloadJob = load(onError = { e ->
             Log.w(TAG, "downloadApk failed", e)
-            _uiState.update { it.copy(updateState = UpdateState.Error("下载失败，请检查网络后重试", appVersionInfo)) }
+            _updateState.update { UpdateState.Error("下载失败，请检查网络后重试", appVersionInfo) }
         }) {
             val dir = application.externalCacheDir ?: application.cacheDir
             val safeVersion = appVersionInfo.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
             val targetFile = File(dir, "RemoteDownload_v${safeVersion}.apk")
-            updateRepository.downloadApk(appVersionInfo, targetFile).collect { updateState ->
-                _uiState.update { it.copy(updateState = updateState) }
+            updateRepository.downloadApk(appVersionInfo, targetFile).collect { newState ->
+                _updateState.update { newState }
             }
         }
     }
 
     fun cancelDownload() {
-        val state = _uiState.value.updateState
+        val state = _updateState.value
         if (state !is UpdateState.Downloading || state.info.forceUpdate) return
         downloadJob?.cancel()
         downloadJob = null
-        _uiState.update { it.copy(updateState = UpdateState.Dismissed) }
+        _updateState.update { UpdateState.Dismissed }
     }
 }

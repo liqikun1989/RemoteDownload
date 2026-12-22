@@ -37,7 +37,6 @@
 
 # 以下库经检查不含反射 / 动态类名访问，无需额外 keep 规则：
 #   - com.google.zxing:core（纯 Java 编解码计算）
-#   - com.guolindev.permissionx（Fragment 构造器已由 androidx.fragment 的 consumer 规则保留）
 #   - io.coil-kt:coil / coil-compose / coil-video（2.7.0 无反射，可正常混淆）
 
 # Retrofit
