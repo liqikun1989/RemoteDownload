@@ -9,6 +9,7 @@ object ImageLoaderHolder {
 }
 
 class MyApp : Application() {
+
     override fun onCreate() {
         super.onCreate()
         // 创建全局 ImageLoader，并添加视频帧解码器

@@ -56,9 +56,9 @@ android {
         it.outputs
             // default type don't have outputFileName field
             .all { output ->
-                val dateFormat = SimpleDateFormat("yyyy-MM-dd HHmmss", Locale.getDefault())
+                val dateFormat = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.getDefault())
                 val formattedDate = dateFormat.format(Date())
-                val fileName = "文件下载_v${defaultConfig.versionName}(${defaultConfig.versionCode})_${formattedDate}_${it.buildType.toString()}.apk"
+                val fileName = "RemoteDownload_vn${defaultConfig.versionName}_vc${defaultConfig.versionCode}_${formattedDate}_${it.buildType.toString()}.apk"
                 output.outputFileName = fileName
                 false
             }
@@ -86,10 +86,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.appcompat)
-    implementation(libs.material)
+//    implementation(libs.material)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.viewmodel.ktx)
-    implementation(libs.androidx.lifecycle.livedata.ktx)
+//    implementation(libs.androidx.lifecycle.livedata.ktx)
     implementation(libs.longan)
     implementation(libs.permissionx)
     implementation(libs.zxing.core)
@@ -99,6 +99,8 @@ dependencies {
     implementation(libs.coil.video)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
+    implementation(libs.retrofit2)
+    implementation(libs.converterGson)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

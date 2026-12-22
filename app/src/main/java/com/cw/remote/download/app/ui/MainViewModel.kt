@@ -5,13 +5,25 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.os.storage.StorageManager
-import androidx.lifecycle.AndroidViewModel
+import android.util.Log
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.application
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.cw.remote.download.app.AppContainer
+import com.cw.remote.download.app.MyApp
 import com.cw.remote.download.app.R
+import com.cw.remote.download.app.base.BaseViewModel
+import com.cw.remote.download.app.data.AppVersionInfo
 import com.cw.remote.download.app.data.FileListItem
 import com.cw.remote.download.app.data.FileType
 import com.cw.remote.download.app.data.MainUiState
+import com.cw.remote.download.app.data.UpdateState
+import com.cw.remote.download.app.net.UpdateRepository
+import com.dylanc.longan.appVersionCode
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +36,25 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel(
+    application: Application,
+    private val updateRepository: UpdateRepository,
+) : BaseViewModel(application) {
+
+    companion object {
+        private const val TAG = "MainViewModel"
+
+        val Factory: ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                val app = this[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY] as MyApp
+                MainViewModel(
+                    application = app,
+                    updateRepository = AppContainer.updateRepository,
+                )
+            }
+        }
+    }
+
     private val VIDEO_EXTENSIONS = setOf(
         "mp4", "mkv", "avi", "mov", "wmv", "flv", "webm",
         "m4v", "3gp", "ts", "m3u8", "rmvb", "mpg", "mpeg"
@@ -36,6 +66,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
     private val _playingVideo = MutableStateFlow<FileListItem?>(null)
     val playingVideo = _playingVideo.asStateFlow()
+    private var downloadJob: Job? = null
 
     private val mLastLocationMap = mutableMapOf<String, Pair<Int, Int>>() // 保存各目录的滚动位置 (index, offset)
 
@@ -169,9 +200,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         FileType.UNKNOWN -> R.drawable.icon_unknown_file
     }
 
-    fun String.isVideoExtension(): Boolean =
-        substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
-
     private fun getStorageVolumes(context: Context): List<FileListItem> {
         val result = mutableListOf<FileListItem>()
         val pathSet = mutableSetOf<String>()
@@ -256,5 +284,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onDismissPlayer() {
         _playingVideo.value = null
+    }
+
+    fun checkUpdate() {
+        val state = _uiState.value.updateState
+        if (state !is UpdateState.Idle && state !is UpdateState.Error) return
+        load(onError = { e ->
+            Log.w(TAG, "checkUpdate failed", e)
+        }) {
+            val appVersionInfo = updateRepository.checkUpdate()
+            if (appVersionCode < appVersionInfo.versionCode) {
+                _uiState.update { it.copy(updateState = UpdateState.Available(appVersionInfo)) }
+            } else {
+                _uiState.update { it.copy(updateState = UpdateState.Dismissed) }
+            }
+        }
+    }
+
+    fun dismissUpdate(appVersionInfo: AppVersionInfo) {
+        if (!appVersionInfo.forceUpdate) {
+            _uiState.update { it.copy(updateState = UpdateState.Dismissed) }
+        }
+    }
+
+    fun startUpdate(appVersionInfo: AppVersionInfo) {
+        // 只允许从「发现新版本」或「下载失败」进入，防止快速重复点击启动多个下载协程
+        val state = _uiState.value.updateState
+        if (state !is UpdateState.Available && state !is UpdateState.Error) return
+        downloadJob?.cancel()
+        downloadJob = load(onError = { e ->
+            Log.w(TAG, "downloadApk failed", e)
+            _uiState.update { it.copy(updateState = UpdateState.Error("下载失败，请检查网络后重试", appVersionInfo)) }
+        }) {
+            val dir = application.externalCacheDir ?: application.cacheDir
+            val safeVersion = appVersionInfo.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            val targetFile = File(dir, "RemoteDownload_v${safeVersion}.apk")
+            updateRepository.downloadApk(appVersionInfo, targetFile).collect { updateState ->
+                _uiState.update { it.copy(updateState = updateState) }
+            }
+        }
+    }
+
+    fun cancelDownload() {
+        val state = _uiState.value.updateState
+        if (state !is UpdateState.Downloading || state.info.forceUpdate) return
+        downloadJob?.cancel()
+        downloadJob = null
+        _uiState.update { it.copy(updateState = UpdateState.Dismissed) }
     }
 }
