@@ -108,6 +108,7 @@ import com.cw.remote.download.app.data.AppVersionInfo
 import com.cw.remote.download.app.data.FileListItem
 import com.cw.remote.download.app.data.FileType
 import com.cw.remote.download.app.data.MainUiState
+import com.cw.remote.download.app.data.SortBy
 import com.cw.remote.download.app.data.UpdateState
 import com.cw.remote.download.app.server.MainService
 import com.cw.remote.download.app.ui.theme.ColorA9A9A9
@@ -144,6 +145,7 @@ class MainComposeActivity : ComponentActivity() {
             RemoteDownloadTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
                 val updateState by viewModel.updateState.collectAsStateWithLifecycle()
+                val sortBy by viewModel.currentSortBy.collectAsStateWithLifecycle()
                 var selectedQrPath by remember { mutableStateOf<String?>(null) }
                 var previewImagePath by remember { mutableStateOf<String?>(null) }
                 var playingVideoPath by remember { mutableStateOf<String?>(null) }
@@ -178,6 +180,7 @@ class MainComposeActivity : ComponentActivity() {
                     FileListScreen(
                         uiState = uiState,
                         listState = listState,
+                        sortBy = sortBy,
                         onBack = {
                             if (uiState.rootPath.isEmpty()) {
                                 finish()
@@ -212,6 +215,9 @@ class MainComposeActivity : ComponentActivity() {
                         },
                         onNavigateUpClick = {
                             navigateUp(uiState) { pendingScroll = it }
+                        },
+                        onSorterClick = {
+                            viewModel.changeSortBy()
                         }
                     )
 
@@ -395,10 +401,12 @@ fun FileListScreen(
     uiState: MainUiState,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
+    sortBy: SortBy,
     onBack: () -> Unit,
     onItemClick: (FileListItem) -> Unit,
     onItemLongClick: (FileListItem) -> Unit,
     onNavigateUpClick: () -> Unit,
+    onSorterClick: () -> Unit,
 ) {
     // 物理返回键处理
     BackHandler(enabled = true, onBack = onBack)
@@ -442,12 +450,37 @@ fun FileListScreen(
                     }
                 }
                 Spacer(modifier = Modifier.height(10.dpFromDesign()))
-                Text(
-                    text = uiState.currentPath.ifEmpty { "根目录 / 存储设备" },
-                    fontSize = 14.spFromDesign(),
-                    lineHeight = 14.spFromDesign(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                    Text(
+                        text = uiState.currentPath.ifEmpty { "根目录 / 存储设备" },
+                        fontSize = 14.spFromDesign(),
+                        lineHeight = 14.spFromDesign(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1F)
+                    )
+                    Row(modifier = Modifier.clickable {
+                        onSorterClick.invoke()
+                    }) {
+                        Image(
+                            painter = when (sortBy) {
+                                SortBy.BY_NAME_ASC -> painterResource(R.drawable.icon_sort_by_name)
+                                SortBy.BY_TIME_DESC -> painterResource(R.drawable.icon_sort_by_time)
+                            },
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dpFromDesign())
+                        )
+                        Spacer(modifier = Modifier.height(10.dpFromDesign()))
+                        Text(
+                            text = when (sortBy) {
+                                SortBy.BY_NAME_ASC -> "按名称排序"
+                                SortBy.BY_TIME_DESC -> "按时间排序"
+                            },
+                            fontSize = 14.spFromDesign(),
+                            lineHeight = 14.spFromDesign(),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
     ) { innerPadding ->

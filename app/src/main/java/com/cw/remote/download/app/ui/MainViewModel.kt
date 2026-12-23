@@ -19,6 +19,7 @@ import com.cw.remote.download.app.data.AppVersionInfo
 import com.cw.remote.download.app.data.FileListItem
 import com.cw.remote.download.app.data.FileType
 import com.cw.remote.download.app.data.MainUiState
+import com.cw.remote.download.app.data.SortBy
 import com.cw.remote.download.app.data.UpdateState
 import com.cw.remote.download.app.net.UpdateRepository
 import com.dylanc.longan.appVersionCode
@@ -69,6 +70,8 @@ class MainViewModel(
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
     private var downloadJob: Job? = null
+    private val _currentSortBy = MutableStateFlow(SortBy.BY_NAME_ASC)
+    val currentSortBy = _currentSortBy.asStateFlow()
 
     private val mLastLocationMap = mutableMapOf<String, Pair<Int, Int>>() // 保存各目录的滚动位置 (index, offset)
 
@@ -101,10 +104,9 @@ class MainViewModel(
             val (files, root) = withContext(Dispatchers.IO) {
                 val file = File(path)
                 val listFiles = file.listFiles()
-                sortList(listFiles)
-                val items = listFiles?.map { f ->
+                val items = sortList(listFiles?.map { f ->
                     buildFileListItem(f)
-                } ?: emptyList()
+                })
                 val newRootPath = if (_uiState.value.rootPath.isEmpty()) path else _uiState.value.rootPath
                 Pair(items, newRootPath)
             }
@@ -130,10 +132,9 @@ class MainViewModel(
                     _uiState.update { it.copy(isLoading = true) }
                     val files = withContext(Dispatchers.IO) {
                         val listFiles = parent.listFiles()
-                        sortList(listFiles)
-                        listFiles?.map { f ->
+                        sortList(listFiles?.map { f ->
                             buildFileListItem(f)
-                        } ?: emptyList()
+                        })
                     }
                     _uiState.update {
                         it.copy(
@@ -149,7 +150,7 @@ class MainViewModel(
 
     private fun buildFileListItem(f: File): FileListItem {
         val fileType = detectFileType(f)
-        val lastMod = if (f.isDirectory) 0L else f.lastModified()
+        val lastMod = /*if (f.isDirectory) 0L else */f.lastModified()
         return FileListItem(
             icon = iconFor(fileType),
             name = f.name,
@@ -172,12 +173,29 @@ class MainViewModel(
     fun savedScrollPosition(path: String): Pair<Int, Int> =
         mLastLocationMap[path] ?: Pair(0, 0)
 
-    private fun sortList(listFiles: Array<File>?) {
-        listFiles?.sortWith { o1, o2 ->
-            if (o1.isDirectory && o2.isFile) -1
-            else if (o1.isFile && o2.isDirectory) 1
-            else o1.name.compareTo(o2.name)
-        }
+    private fun sortList(fileListItem: List<FileListItem>?): List<FileListItem> {
+        return fileListItem?.sortedWith { o1, o2 ->
+            when (_currentSortBy.value) {
+                SortBy.BY_NAME_ASC -> {
+                    // 1. 文件夹在前，文件在后
+                    if (o1.isDirectory != o2.isDirectory) {
+                        if (o1.isDirectory) -1 else 1
+                    } else {
+                        // 2. 各自内部按名称正序 (A -> Z)
+                        o1.name.compareTo(o2.name, ignoreCase = true)
+                    }
+                }
+                SortBy.BY_TIME_DESC -> {
+                    // 1. 文件在前，文件夹在后（还原 Win11 降序反转分组的效果）
+                    if (o1.isDirectory != o2.isDirectory) {
+                        if (!o1.isDirectory) -1 else 1
+                    } else {
+                        // 2. 各自内部按时间倒序 (新 -> 旧)
+                        o2.lastModified.compareTo(o1.lastModified)
+                    }
+                }
+            }
+        } ?: emptyList()
     }
 
     fun detectFileType(file: File): FileType {
@@ -325,5 +343,17 @@ class MainViewModel(
         downloadJob?.cancel()
         downloadJob = null
         _updateState.update { UpdateState.Dismissed }
+    }
+
+    fun changeSortBy() {
+        _currentSortBy.value = when (_currentSortBy.value) {
+            SortBy.BY_TIME_DESC -> SortBy.BY_NAME_ASC
+            SortBy.BY_NAME_ASC -> SortBy.BY_TIME_DESC
+        }
+        _uiState.update { currentState ->
+            currentState.copy(
+                fileList = sortList(currentState.fileList)
+            )
+        }
     }
 }
