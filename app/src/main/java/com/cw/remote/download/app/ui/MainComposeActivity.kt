@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.annotation.OptIn
@@ -27,12 +28,16 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -77,6 +82,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -115,7 +121,6 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
 import java.net.NetworkInterface
-import androidx.core.net.toUri
 
 class MainComposeActivity : ComponentActivity() {
 
@@ -130,6 +135,7 @@ class MainComposeActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
         startService(Intent(this, MainService::class.java))
@@ -323,7 +329,7 @@ class MainComposeActivity : ComponentActivity() {
                 startActivity(
                     Intent(
                         Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:$packageName")
+                        "package:$packageName".toUri()
                     )
                 )
             } catch (e: Exception) {
@@ -398,26 +404,36 @@ fun FileListScreen(
     BackHandler(enabled = true, onBack = onBack)
 
     Scaffold(
-        modifier = modifier,
+        modifier = modifier
+            .fillMaxSize(),
+//        contentWindowInsets = WindowInsets(0.dp, 0.dp, 0.dp, 0.dp),
+        // 这个是控制innerPadding如何计算,这里写什么值,innerPadding就能拿到什么值
+        // 给「没有 topBar/bottomBar 的方向」和左右方向提供默认 inset 值，它本身只是一组「系统栏占位高度」
+        // （比如 WindowInsets.navigationBars 就是底部导航栏/手势条高度）
+        contentWindowInsets = WindowInsets.navigationBars,
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dpFromDesign())
+                    .padding(start = 16.dpFromDesign(), end = 16.dpFromDesign(), bottom = 10.dpFromDesign())
+                    // statusBarsPadding在同一条祖先→后代路径上，同一类 inset 只会生效一次；因为消费是按子树向下传播的（不是全局状态），所以不同分支、兄弟节点可以各自用。
+                    .statusBarsPadding()
             ) {
                 Row {
                     Text(
                         text = "文件下载",
                         fontSize = 20.spFromDesign(),
+                        lineHeight = 20.spFromDesign(),
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     if (uiState.currentPath.isNotEmpty()) {
                         Text(
                             text = "(↩︎返回上一级)",
                             fontSize = 15.spFromDesign(),
+                            lineHeight = 15.spFromDesign(),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .padding(bottom = 1.dpFromDesign())
+                                .padding(bottom = 2.dpFromDesign())
                                 .align(Alignment.Bottom)
                                 .clickable {
                                     onNavigateUpClick.invoke()
@@ -425,10 +441,11 @@ fun FileListScreen(
                         )
                     }
                 }
-                Spacer(modifier = Modifier.height(8.dpFromDesign()))
+                Spacer(modifier = Modifier.height(10.dpFromDesign()))
                 Text(
                     text = uiState.currentPath.ifEmpty { "根目录 / 存储设备" },
                     fontSize = 14.spFromDesign(),
+                    lineHeight = 14.spFromDesign(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
@@ -436,8 +453,13 @@ fun FileListScreen(
     ) { innerPadding ->
         Box(
             modifier = Modifier
-                .fillMaxSize()
                 .padding(innerPadding)
+                // 给子组件的标记,某些padding已经被消费过,不用再处理,就算加了没用
+                // 比如statusBarsPadding()和navigationBarsPadding()
+                // 也包括子组件直接读取 WindowInsets.navigationBars、嵌套 Scaffold(contentWindowInsets = ...)、
+                // LazyColumn(contentPadding = WindowInsets...) 等所有向下查询 inset 的地方——「已经由父级的 padding 处理过，子级不要再加一遍」
+                .consumeWindowInsets(innerPadding)
+                .fillMaxSize()
         ) {
             LazyColumn(
                 state = listState,
