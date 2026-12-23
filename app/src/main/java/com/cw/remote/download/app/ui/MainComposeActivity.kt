@@ -51,6 +51,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -64,6 +66,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,6 +105,7 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
 import com.cw.remote.download.app.R
+import com.cw.remote.download.app.base.BaseDialog
 import com.cw.remote.download.app.base.dpFromDesign
 import com.cw.remote.download.app.base.spFromDesign
 import com.cw.remote.download.app.data.AppVersionInfo
@@ -118,6 +122,7 @@ import com.cw.remote.download.app.util.QrCodeUtil
 import com.dylanc.longan.isWifiConnected
 import com.dylanc.longan.toast
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.Inet4Address
@@ -408,6 +413,8 @@ fun FileListScreen(
     onNavigateUpClick: () -> Unit,
     onSorterClick: () -> Unit,
 ) {
+    val coroutineScope = rememberCoroutineScope()
+
     // 物理返回键处理
     BackHandler(enabled = true, onBack = onBack)
 
@@ -482,6 +489,27 @@ fun FileListScreen(
                     }
                 }
             }
+        },
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = {
+                    // 点击平滑滚动回列表顶部
+                    coroutineScope.launch {
+                        listState.animateScrollToItem(0)
+                    }
+                },
+                shape = CircleShape, // 关键：从默认的圆角矩形改成正圆形
+                containerColor = Color.White, // 浅色背景衬托纯黑图标，立体感最明显
+                modifier = Modifier.size(45.dpFromDesign())
+            ) {
+                Icon(
+                    painter = painterResource(id = R.drawable.icon_back_to_top),
+                    contentDescription = "回到顶部",
+                    modifier = Modifier.size(21.dpFromDesign()),
+                    tint = Color.Black
+                )
+            }
+
         }
     ) { innerPadding ->
         Box(
@@ -853,79 +881,70 @@ fun UpdateDialog(
     errorMessage: String? = null,
 ) {
     val forceUpdate = info.forceUpdate
-    Dialog(
-        onDismissRequest = { if (!forceUpdate) onDismiss() },
-        properties = DialogProperties(
-            dismissOnBackPress = !forceUpdate,
-            dismissOnClickOutside = !forceUpdate,
-        )
+    BaseDialog(
+        modifier = modifier,
+        dismissOnBackPress = !forceUpdate,
+        dismissOnClickOutside = !forceUpdate,
+        onDismiss = { if (!forceUpdate) onDismiss() },
     ) {
         // 强制更新时由弹窗自行消费返回键，避免返回事件穿透到 Activity 导致退出
         if (forceUpdate) {
             BackHandler(enabled = true) {}
         }
-        Card(
-            shape = RoundedCornerShape(12.dpFromDesign()),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dpFromDesign())
-        ) {
-            Column(modifier = Modifier.padding(20.dpFromDesign())) {
+        Column(modifier = Modifier.padding(20.dpFromDesign())) {
+            Text(
+                text = "发现新版本 v${info.versionName}",
+                fontSize = 18.spFromDesign(),
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(12.dpFromDesign()))
+            Text(
+                text = info.updateLog,
+                fontSize = 14.spFromDesign(),
+                lineHeight = 20.spFromDesign(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 200.dpFromDesign())
+                    .verticalScroll(rememberScrollState())
+            )
+            if (!errorMessage.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dpFromDesign()))
                 Text(
-                    text = "发现新版本 v${info.versionName}",
-                    fontSize = 18.spFromDesign(),
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
+                    text = errorMessage,
+                    fontSize = 13.spFromDesign(),
+                    color = MaterialTheme.colorScheme.error
                 )
-                Spacer(modifier = Modifier.height(12.dpFromDesign()))
+            }
+            if (forceUpdate) {
+                Spacer(modifier = Modifier.height(8.dpFromDesign()))
                 Text(
-                    text = info.updateLog,
-                    fontSize = 14.spFromDesign(),
-                    lineHeight = 20.spFromDesign(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 200.dpFromDesign())
-                        .verticalScroll(rememberScrollState())
+                    text = "此版本为强制更新，升级后才能继续使用",
+                    fontSize = 12.spFromDesign(),
+                    color = MaterialTheme.colorScheme.error
                 )
-                if (!errorMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dpFromDesign()))
-                    Text(
-                        text = errorMessage,
-                        fontSize = 13.spFromDesign(),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                if (forceUpdate) {
-                    Spacer(modifier = Modifier.height(8.dpFromDesign()))
-                    Text(
-                        text = "此版本为强制更新，升级后才能继续使用",
-                        fontSize = 12.spFromDesign(),
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!forceUpdate) {
-                        TextButton(onClick = onDismiss) {
-                            Text(
-                                text = "稍后再说",
-                                fontSize = 15.spFromDesign()
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dpFromDesign()))
-                    }
-                    Button(onClick = onUpdate) {
+            }
+            Spacer(modifier = Modifier.height(20.dpFromDesign()))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!forceUpdate) {
+                    TextButton(onClick = onDismiss) {
                         Text(
-                            text = if (isErrorRetry) "重试" else "立即更新",
+                            text = "稍后再说",
                             fontSize = 15.spFromDesign()
                         )
                     }
+                    Spacer(modifier = Modifier.width(8.dpFromDesign()))
+                }
+                Button(onClick = onUpdate) {
+                    Text(
+                        text = if (isErrorRetry) "重试" else "立即更新",
+                        fontSize = 15.spFromDesign()
+                    )
                 }
             }
         }
