@@ -56,7 +56,6 @@ val scale: Float
 
 @Composable
 fun BaseDialog(
-    modifier: Modifier = Modifier,
     dismissOnBackPress: Boolean,
     dismissOnClickOutside: Boolean,
     onDismiss: () -> Unit = {},
@@ -73,7 +72,7 @@ fun BaseDialog(
         Card(
             shape = RoundedCornerShape(12.dpFromDesign()),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = modifier
+            modifier = Modifier
                 .padding(horizontal = 24.dpFromDesign())
                 .widthIn(max = 420.dpFromDesign())// 限制最大宽度：横屏车机/平板上固定为 420.dpFromDesign()，不会太窄也不会太宽
                 .fillMaxWidth()
