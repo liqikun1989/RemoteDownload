@@ -927,7 +927,7 @@ fun UpdateDialogContent(
                 Spacer(modifier = Modifier.height(8.dpFromDesign()))
                 Text(
                     text = "正在下载更新... ${updateState.progress}%",
-                    style = MaterialTheme.typography.bodyMedium
+                    fontSize = 14.spFromDesign()
                 )
                 Spacer(modifier = Modifier.height(20.dpFromDesign()))
                 UpdateDialogBtn(
@@ -965,7 +965,7 @@ fun UpdateDialogContent(
                 Spacer(modifier = Modifier.height(8.dpFromDesign()))
                 Text(
                     text = "下载完成",
-                    style = MaterialTheme.typography.bodyMedium
+                    fontSize = 14.spFromDesign()
                 )
                 Spacer(modifier = Modifier.height(20.dpFromDesign()))
                 UpdateDialogBtn(
