@@ -1,4 +1,4 @@
-package com.cw.remote.download.app.data
+package com.lqk.core.update.data
 
 import java.io.File
 

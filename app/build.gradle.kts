@@ -23,6 +23,9 @@ android {
         vectorDrawables {
             useSupportLibrary = true
         }
+
+        buildConfigField(type = "String", name = "BASE_URL", value = "\"https://19891030.xyz\"")
+        buildConfigField(type = "String", name = "VERSION_JSON_PATH", value = "\"app1_version.json\"")
     }
 
     signingConfigs {
@@ -41,6 +44,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("debug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -75,6 +81,7 @@ android {
     }
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
@@ -83,6 +90,8 @@ kotlin {
 }
 
 dependencies {
+    implementation(project(":updateLibrary"))
+    implementation(project(":uiLibrary"))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.core.splashscreen)
     implementation(libs.androidx.lifecycle.runtime.compose)
@@ -95,8 +104,6 @@ dependencies {
     implementation(libs.coil.video)
     implementation(libs.androidx.media3.exoplayer)
     implementation(libs.androidx.media3.ui)
-    implementation(libs.retrofit2)
-    implementation(libs.converterGson)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)

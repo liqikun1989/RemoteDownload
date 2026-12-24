@@ -1,4 +1,4 @@
-package com.cw.remote.download.app.base
+package com.lqk.core.ui.base
 
 import android.content.res.Resources
 import androidx.compose.foundation.layout.fillMaxWidth

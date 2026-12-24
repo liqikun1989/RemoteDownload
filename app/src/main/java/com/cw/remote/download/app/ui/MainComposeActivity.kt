@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -43,17 +42,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -84,7 +80,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
@@ -105,14 +100,10 @@ import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.videoFramePercent
 import com.cw.remote.download.app.R
-import com.cw.remote.download.app.base.BaseDialog
-import com.cw.remote.download.app.base.dpFromDesign
-import com.cw.remote.download.app.base.spFromDesign
 import com.cw.remote.download.app.data.FileListItem
 import com.cw.remote.download.app.data.FileType
 import com.cw.remote.download.app.data.MainUiState
 import com.cw.remote.download.app.data.SortBy
-import com.cw.remote.download.app.data.UpdateState
 import com.cw.remote.download.app.server.MainService
 import com.cw.remote.download.app.ui.theme.ColorA9A9A9
 import com.cw.remote.download.app.ui.theme.RemoteDownloadTheme
@@ -120,6 +111,9 @@ import com.cw.remote.download.app.ui.theme.compactTextStyle
 import com.cw.remote.download.app.util.QrCodeUtil
 import com.dylanc.longan.isWifiConnected
 import com.dylanc.longan.toast
+import com.lqk.core.ui.base.dpFromDesign
+import com.lqk.core.ui.base.spFromDesign
+import com.lqk.core.update.UpdateDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -148,7 +142,6 @@ class MainComposeActivity : ComponentActivity() {
         setContent {
             RemoteDownloadTheme {
                 val uiState by viewModel.uiState.collectAsStateWithLifecycle()
-                val updateState by viewModel.updateState.collectAsStateWithLifecycle()
                 val sortBy by viewModel.currentSortBy.collectAsStateWithLifecycle()
                 var selectedQrPath by remember { mutableStateOf<String?>(null) }
                 var previewImagePath by remember { mutableStateOf<String?>(null) }
@@ -157,12 +150,6 @@ class MainComposeActivity : ComponentActivity() {
                 var pendingScroll by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
                 var showPermissionDialog by rememberSaveable {
                     mutableStateOf(!hasStoragePermission())
-                }
-                var downloadMinimized by rememberSaveable { mutableStateOf(false) }
-                val isDownloading = updateState is UpdateState.Downloading
-
-                LaunchedEffect(isDownloading) {
-                    if (!isDownloading) downloadMinimized = false
                 }
 
                 LaunchedEffect(Unit) {
@@ -249,37 +236,7 @@ class MainComposeActivity : ComponentActivity() {
                     )
                 }
 
-                // downloadMinimized 只控制「下载中」是否隐藏进度弹窗；
-                // 下载完成（ReadyToInstall）无论是否最小化都统一弹出确认弹窗
-                val dialogState = when (val state = updateState) {
-                    UpdateState.Idle, UpdateState.Dismissed -> null
-                    is UpdateState.Downloading -> state.takeIf { !downloadMinimized }
-                    is UpdateState.Available,
-                    is UpdateState.Error,
-                    is UpdateState.ReadyToInstall -> state
-                }
-                val dialogInfo = dialogState?.info
-                if (dialogState != null && dialogInfo != null) {
-                    val forceUpdate = dialogInfo.forceUpdate
-                    // 只有「发现新版本 / 下载失败」在非强制更新状态下允许返回键或点击外部关闭；下载中、待安装一律不可 dismiss
-                    val dismissable = !forceUpdate &&
-                        (dialogState is UpdateState.Available || dialogState is UpdateState.Error)
-                    val readyToInstall = dialogState as? UpdateState.ReadyToInstall
-                    BaseDialog(
-                        dismissOnBackPress = dismissable,
-                        dismissOnClickOutside = dismissable,
-                        onDismiss = { if (dismissable) viewModel.dismissUpdate(dialogInfo) },
-                    ) {
-                        UpdateDialogContent(
-                            updateState = dialogState,
-                            onLaterRemind = { viewModel.dismissUpdate(dialogInfo) },
-                            onUpdate = { viewModel.startUpdate(dialogInfo) },
-                            onCancel = { viewModel.cancelDownload() },
-                            onBackgroundDownload = { downloadMinimized = true },
-                            onInstall = { readyToInstall?.let { installApk(it.apkFile) } }
-                        )
-                    }
-                }
+                UpdateDialog(viewModel.updateManager)
 
                 if (showPermissionDialog) {
                     PermissionRequestDialog(
@@ -315,39 +272,6 @@ class MainComposeActivity : ComponentActivity() {
         // 在切换目录之前先把目标位置交给 UI，保证新目录第一次组合时就能拿到
         onPendingScroll(Triple(targetPath, index, offset))
         viewModel.navigateUp(uiState.currentPath)
-    }
-
-    private fun installApk(apkFile: File) {
-        if (!apkFile.exists()) {
-            toast("安装包不存在，请重新下载")
-            return
-        }
-        // Android 8+ 需要「安装未知应用」权限，未授权时引导用户去系统设置
-        if (!packageManager.canRequestPackageInstalls()) {
-            toast("请允许本应用安装未知应用后重试")
-            try {
-                startActivity(
-                    Intent(
-                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        "package:$packageName".toUri()
-                    )
-                )
-            } catch (e: Exception) {
-                Log.w("MainComposeActivity", "open install permission settings failed", e)
-            }
-            return
-        }
-        try {
-            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/vnd.android.package-archive")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        } catch (e: Exception) {
-            Log.w("MainComposeActivity", "install apk failed", e)
-            toast("无法启动安装器")
-        }
     }
 
     private fun hasStoragePermission(): Boolean =
@@ -856,154 +780,6 @@ fun PermissionRequestDialog(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-fun UpdateDialogContent(
-    updateState: UpdateState,
-    onLaterRemind: () -> Unit = {},
-    onUpdate: () -> Unit = {},
-    onCancel: () -> Unit = {},
-    onBackgroundDownload: () -> Unit = {},
-    onInstall: () -> Unit = {},
-) {
-    val forceUpdate = updateState.info?.forceUpdate ?: false
-    // 强制更新时由弹窗自行消费返回键，避免返回事件穿透到 Activity 导致退出
-    if (forceUpdate) {
-        BackHandler(enabled = true) {}
-    }
-    Column(modifier = Modifier.padding(20.dpFromDesign())) {
-        Text(
-            text = "发现新版本 v${updateState.info?.versionName}",
-            fontSize = 18.spFromDesign(),
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        Spacer(modifier = Modifier.height(12.dpFromDesign()))
-        Text(
-            text = updateState.info?.updateLog ?: "",
-            fontSize = 14.spFromDesign(),
-            lineHeight = 20.spFromDesign(),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 200.dpFromDesign())
-                .verticalScroll(rememberScrollState())
-        )
-        if (forceUpdate) {
-            Spacer(modifier = Modifier.height(8.dpFromDesign()))
-            Text(
-                text = "此版本为强制更新，升级后才能继续使用",
-                fontSize = 12.spFromDesign(),
-                color = MaterialTheme.colorScheme.error
-            )
-        }
-        when (updateState) {
-            UpdateState.Idle -> {}
-
-            is UpdateState.Available -> {
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                UpdateDialogBtn(
-                    "稍后再说", "立即更新", forceUpdate,
-                    onLeftBtnClick = onLaterRemind, onRightBtnClick = onUpdate
-                )
-            }
-
-            UpdateState.Dismissed -> {}
-            is UpdateState.Downloading -> {
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                LinearProgressIndicator(
-                    progress = { updateState.progress / 100f }, // 注意：必须是 0f ~ 1f 的浮点数，且用大括号包裹
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dpFromDesign())
-                        .clip(RoundedCornerShape(4.dpFromDesign())), // 加圆角更美观
-                    color = MaterialTheme.colorScheme.primary,        // 已完成进度颜色
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant, // 背景轨道颜色
-//                    drawStopIndicator = {}     // 传空即可隐藏最右侧的紫色小圆点
-                )
-                Spacer(modifier = Modifier.height(8.dpFromDesign()))
-                Text(
-                    text = "正在下载更新... ${updateState.progress}%",
-                    fontSize = 14.spFromDesign()
-                )
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                UpdateDialogBtn(
-                    "取消", "后台下载", forceUpdate,
-                    onLeftBtnClick = onCancel, onRightBtnClick = onBackgroundDownload
-                )
-            }
-
-            is UpdateState.Error -> {
-                Spacer(modifier = Modifier.height(8.dpFromDesign()))
-                Text(
-                    text = updateState.message,
-                    fontSize = 13.spFromDesign(),
-                    color = MaterialTheme.colorScheme.error
-                )
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                UpdateDialogBtn(
-                    "取消", "重试", forceUpdate,
-                    onLeftBtnClick = onLaterRemind, onRightBtnClick = onUpdate
-                )
-            }
-
-            is UpdateState.ReadyToInstall -> {
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                LinearProgressIndicator(
-                    progress = { 100f }, // 注意：必须是 0f ~ 1f 的浮点数，且用大括号包裹
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dpFromDesign())
-                        .clip(RoundedCornerShape(4.dpFromDesign())), // 加圆角更美观
-                    color = MaterialTheme.colorScheme.primary,        // 已完成进度颜色
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant, // 背景轨道颜色
-//                    drawStopIndicator = {}     // 传空即可隐藏最右侧的紫色小圆点
-                )
-                Spacer(modifier = Modifier.height(8.dpFromDesign()))
-                Text(
-                    text = "下载完成",
-                    fontSize = 14.spFromDesign()
-                )
-                Spacer(modifier = Modifier.height(20.dpFromDesign()))
-                UpdateDialogBtn(
-                    "稍后再说", "立即安装", forceUpdate,
-                    onLeftBtnClick = onLaterRemind, onRightBtnClick = onInstall
-                )
-            }
-        }
-    }
-}
-
-@Composable
-fun UpdateDialogBtn(
-    leftText: String,
-    rightText: String,
-    forceUpdate: Boolean,
-    onLeftBtnClick: () -> Unit,
-    onRightBtnClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (!forceUpdate) {
-            TextButton(onClick = onLeftBtnClick) {
-                Text(
-                    text = leftText,
-                    fontSize = 15.spFromDesign()
-                )
-            }
-            Spacer(modifier = Modifier.width(8.dpFromDesign()))
-        }
-        Button(onClick = onRightBtnClick) {
-            Text(
-                text = rightText,
-                fontSize = 15.spFromDesign()
-            )
         }
     }
 }

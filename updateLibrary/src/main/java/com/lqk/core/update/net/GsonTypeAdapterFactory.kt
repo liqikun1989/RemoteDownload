@@ -1,4 +1,4 @@
-package com.cw.remote.download.app.net
+package com.lqk.core.update.net
 
 import com.google.gson.Gson
 import com.google.gson.TypeAdapter

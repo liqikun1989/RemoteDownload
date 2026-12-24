@@ -39,5 +39,4 @@
 #   - com.google.zxing:core（纯 Java 编解码计算）
 #   - io.coil-kt:coil / coil-compose / coil-video（2.7.0 无反射，可正常混淆）
 
-# Retrofit
--keep class com.cw.remote.download.app.**.AppVersionInfo { *; }
+# 更新模块相关的混淆规则由 :updateLibrary 的 src/main/keepRules 自动提供给宿主
