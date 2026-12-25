@@ -1,15 +1,34 @@
+# ===== Gradle =====
+.gradle/
+build/
+
+# ===== Kotlin =====
+.kotlin/
+
+# ===== Android Studio / IntelliJ IDEA =====
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+*.ipr
+*.iws
+
+# ===== Android =====
 local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+
+# ===== 签名与敏感配置 =====
+*.jks
+!KeyStore.jks
+*.keystore
+keystore.properties
+
+# ===== 日志与性能文件 =====
+*.log
+*.hprof
+
+# ===== 操作系统 =====
+.DS_Store
+Thumbs.db

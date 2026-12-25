@@ -16,12 +16,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import java.io.File
+import kotlin.time.Duration.Companion.milliseconds
 
 class UpdateManager(
     context: Context,
@@ -32,32 +35,39 @@ class UpdateManager(
 
     private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var downloadJob: Job? = null
+    private val checkMutex = Mutex()
 
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
     suspend fun checkUpdate(silent: Boolean = true) {
-        val state = _updateState.value
-        if (state !is UpdateState.Idle && state !is UpdateState.DownloadError) return
-
+        // 下载中 / 待安装不能被重新检查覆盖状态；其余状态（包括 Dismissed、CheckFailed）允许再次检查
+        if (isDownloadState(_updateState.value)) return
+        if (!checkMutex.tryLock()) return
         try {
-            val appVersionInfo = repository.checkUpdate(container.config.normalizedJsonPath)
-            if (currentVersionCode() < appVersionInfo.versionCode) {
-                _updateState.update { UpdateState.Available(appVersionInfo) }
-            } else {
-                _updateState.update { UpdateState.Dismissed }
-            }
-        } catch (e: CancellationException) {
-            // 协程被正常取消时必须重新抛出，不能吞掉
-            throw e
-        } catch (e: Exception) {
-            Log.w(TAG, "checkUpdate failed", e)
-            if (!silent) {
-                // 仅在非静默（如手动点击检查）模式下更新为 Error 状态弹窗提示
-                _updateState.update {
-                    UpdateState.CheckFailed(message = "检查更新失败，请检查网络连接")
+            try {
+                val appVersionInfo = repository.checkUpdate(container.config.normalizedJsonPath)
+                // 网络请求期间可能已经进入下载，避免把下载状态覆盖回 Available / Dismissed
+                if (isDownloadState(_updateState.value)) return
+                if (currentVersionCode() < appVersionInfo.versionCode.toLong()) {
+                    _updateState.update { UpdateState.Available(appVersionInfo) }
+                } else {
+                    _updateState.update { UpdateState.Dismissed }
+                }
+            } catch (e: CancellationException) {
+                // 协程被正常取消时必须重新抛出，不能吞掉
+                throw e
+            } catch (e: Exception) {
+                Log.w(TAG, "checkUpdate failed", e)
+                if (!silent && !isDownloadState(_updateState.value)) {
+                    // 仅在非静默（如手动点击检查）模式下更新为 Error 状态弹窗提示
+                    _updateState.update {
+                        UpdateState.CheckFailed(message = "检查更新失败，请检查网络连接")
+                    }
                 }
             }
+        } finally {
+            checkMutex.unlock()
         }
     }
 
@@ -74,6 +84,7 @@ class UpdateManager(
         downloadJob?.cancel()
         downloadJob = downloadScope.launch {
             try {
+                delay(300L.milliseconds)
                 val dir = appContext.externalCacheDir ?: appContext.cacheDir
                 val safeVersion = appVersionInfo.versionName.replace(Regex("[^A-Za-z0-9._-]"), "_")
                 val prefix = container.config.apkFileNamePrefix
@@ -154,6 +165,9 @@ class UpdateManager(
         PackageInfoCompat.getLongVersionCode(
             appContext.packageManager.getPackageInfo(appContext.packageName, 0)
         )
+
+    private fun isDownloadState(state: UpdateState): Boolean =
+        state is UpdateState.Downloading || state is UpdateState.ReadyToInstall
 
     private fun toast(message: String) {
         Toast.makeText(appContext, message, Toast.LENGTH_SHORT).show()
