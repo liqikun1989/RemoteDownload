@@ -36,15 +36,28 @@ class UpdateManager(
     private val _updateState = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val updateState: StateFlow<UpdateState> = _updateState.asStateFlow()
 
-    suspend fun checkUpdate() {
+    suspend fun checkUpdate(silent: Boolean = true) {
         val state = _updateState.value
-        if (state !is UpdateState.Idle && state !is UpdateState.Error) return
+        if (state !is UpdateState.Idle && state !is UpdateState.DownloadError) return
 
-        val appVersionInfo = repository.checkUpdate(container.config.normalizedJsonPath)
-        if (currentVersionCode() < appVersionInfo.versionCode.toLong()) {
-            _updateState.update { UpdateState.Available(appVersionInfo) }
-        } else {
-            _updateState.update { UpdateState.Dismissed }
+        try {
+            val appVersionInfo = repository.checkUpdate(container.config.normalizedJsonPath)
+            if (currentVersionCode() < appVersionInfo.versionCode) {
+                _updateState.update { UpdateState.Available(appVersionInfo) }
+            } else {
+                _updateState.update { UpdateState.Dismissed }
+            }
+        } catch (e: CancellationException) {
+            // 协程被正常取消时必须重新抛出，不能吞掉
+            throw e
+        } catch (e: Exception) {
+            Log.w(TAG, "checkUpdate failed", e)
+            if (!silent) {
+                // 仅在非静默（如手动点击检查）模式下更新为 Error 状态弹窗提示
+                _updateState.update {
+                    UpdateState.CheckFailed(message = "检查更新失败，请检查网络连接")
+                }
+            }
         }
     }
 
@@ -56,7 +69,7 @@ class UpdateManager(
 
     fun startUpdate(appVersionInfo: AppVersionInfo) {
         val state = _updateState.value
-        if (state !is UpdateState.Available && state !is UpdateState.Error) return
+        if (state !is UpdateState.Available && state !is UpdateState.DownloadError) return
 
         downloadJob?.cancel()
         downloadJob = downloadScope.launch {
@@ -76,7 +89,7 @@ class UpdateManager(
             } catch (e: Exception) {
                 Log.w(TAG, "downloadApk failed", e)
                 _updateState.update {
-                    UpdateState.Error(message = "下载失败，请检查网络后重试", info = appVersionInfo)
+                    UpdateState.DownloadError(message = "下载失败，请检查网络后重试", info = appVersionInfo)
                 }
             }
         }

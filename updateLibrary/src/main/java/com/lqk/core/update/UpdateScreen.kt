@@ -42,6 +42,11 @@ fun UpdateDialog(
     var downloadMinimized by rememberSaveable { mutableStateOf(false) }
     val isDownloading = updateState is UpdateState.Downloading
 
+    LaunchedEffect(Unit) {
+        // 启动静默检查
+        updateManager.checkUpdate()
+    }
+
     LaunchedEffect(isDownloading) {
         if (!isDownloading) downloadMinimized = false
     }
@@ -49,17 +54,20 @@ fun UpdateDialog(
     // 下载完成（ReadyToInstall）无论是否最小化都统一弹出确认弹窗
     val dialogState = when (val state = updateState) {
         UpdateState.Idle, UpdateState.Dismissed -> null
+
         is UpdateState.Downloading -> state.takeIf { !downloadMinimized }
         is UpdateState.Available,
-        is UpdateState.Error,
+        is UpdateState.DownloadError,
         is UpdateState.ReadyToInstall -> state
+
+        is UpdateState.CheckFailed -> null
     }
     val dialogInfo = dialogState?.info
     if (dialogState != null && dialogInfo != null) {
         val forceUpdate = dialogInfo.forceUpdate
         // 只有「发现新版本 / 下载失败」在非强制更新状态下允许返回键或点击外部关闭；下载中、待安装一律不可 dismiss
         val dismissable = !forceUpdate &&
-                (dialogState is UpdateState.Available || dialogState is UpdateState.Error)
+                (dialogState is UpdateState.Available || dialogState is UpdateState.DownloadError)
         val readyToInstall = dialogState as? UpdateState.ReadyToInstall
         BaseDialog(
             dismissOnBackPress = dismissable,
@@ -154,7 +162,7 @@ fun UpdateDialogContent(
                 )
             }
 
-            is UpdateState.Error -> {
+            is UpdateState.DownloadError -> {
                 Spacer(modifier = Modifier.height(8.dpFromDesign()))
                 Text(
                     text = updateState.message,
@@ -191,6 +199,8 @@ fun UpdateDialogContent(
                     onLeftBtnClick = onLaterRemind, onRightBtnClick = onInstall
                 )
             }
+
+            is UpdateState.CheckFailed -> {}
         }
     }
 }

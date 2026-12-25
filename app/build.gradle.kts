@@ -17,15 +17,12 @@ android {
         minSdk = 26
         targetSdk = 33
         versionCode = 1
-        versionName = "1.0"
+        versionName = "1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
             useSupportLibrary = true
         }
-
-        buildConfigField(type = "String", name = "BASE_URL", value = "\"https://19891030.xyz\"")
-        buildConfigField(type = "String", name = "VERSION_JSON_PATH", value = "\"app1_version.json\"")
     }
 
     signingConfigs {
@@ -45,6 +42,8 @@ android {
 
     buildTypes {
         debug {
+            buildConfigField(type = "String", name = "BASE_URL", value = "\"https://19891030.xyz\"")
+            buildConfigField(type = "String", name = "VERSION_JSON_PATH", value = "\"app1_version.json\"")
             signingConfig = signingConfigs.getByName("debug")
         }
         release {
@@ -54,6 +53,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            buildConfigField(type = "String", name = "BASE_URL", value = "\"https://19891030.xyz\"")
+            buildConfigField(type = "String", name = "VERSION_JSON_PATH", value = "\"app1_version.json\"")
             signingConfig = signingConfigs.getByName("release")
         }
     }

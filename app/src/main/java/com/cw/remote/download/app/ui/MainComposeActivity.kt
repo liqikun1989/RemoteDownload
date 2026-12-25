@@ -56,7 +56,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -150,10 +149,6 @@ class MainComposeActivity : ComponentActivity() {
                 var pendingScroll by remember { mutableStateOf<Triple<String, Int, Int>?>(null) }
                 var showPermissionDialog by rememberSaveable {
                     mutableStateOf(!hasStoragePermission())
-                }
-
-                LaunchedEffect(Unit) {
-                    viewModel.checkUpdate()
                 }
 
                 // 每个目录用独立的 LazyListState，初始位置直接取记录的 index/offset，
