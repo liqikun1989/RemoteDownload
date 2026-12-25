@@ -29,6 +29,7 @@ ktor = "3.6.0"
 # 工具库
 longan = "1.1.1"
 zxing = "3.5.4"
+lqkCore = "1.0.0"
 
 # 测试
 junit = "4.13.2"
@@ -67,6 +68,7 @@ ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "
 # ---------- 工具库 ----------
 longan = { group = "com.github.DylanCaiCoding.Longan", name = "longan", version.ref = "longan" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
+lqk-update = { group = "com.github.liqikun1989.ComposeCoreLibrary", name = "updateLibrary", version.ref = "lqkCore" }
 
 # ---------- 测试 ----------
 junit = { group = "junit", name = "junit", version.ref = "junit" }

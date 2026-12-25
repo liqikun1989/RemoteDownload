@@ -24,5 +24,3 @@ dependencyResolutionManagement {
 
 rootProject.name = "RemoteDownload"
 include(":app")
-include(":updateLibrary")
-include(":uiLibrary")
